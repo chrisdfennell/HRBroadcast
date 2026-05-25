@@ -40,6 +40,7 @@ class HeartRateBroadcastService : LifecycleService() {
 
     private var measureCallback: MeasureCallback? = null
     private var started = false
+    private var sensorActive = false
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +51,9 @@ class HeartRateBroadcastService : LifecycleService() {
             context = this,
             onClientCountChanged = { count ->
                 BroadcastState.setClients(count)
+                if (started) {
+                    if (count > 0) startSensor() else stopSensor()
+                }
                 lifecycleScope.launch {
                     phoneRelay.sendStatus(BroadcastStatus(broadcasting = started, subscribedClients = count))
                 }
@@ -82,7 +86,7 @@ class HeartRateBroadcastService : LifecycleService() {
             return
         }
 
-        val callback = object : MeasureCallback {
+        measureCallback = object : MeasureCallback {
             override fun onAvailabilityChanged(dataType: DeltaDataType<*, *>, availability: Availability) {
                 if (availability !is DataTypeAvailability) return
                 when (availability) {
@@ -121,8 +125,6 @@ class HeartRateBroadcastService : LifecycleService() {
                 }
             }
         }
-        measureCallback = callback
-        measureClient.registerMeasureCallback(DataType.HEART_RATE_BPM, callback)
 
         started = true
         BroadcastState.setRunning(value = true)
@@ -131,17 +133,30 @@ class HeartRateBroadcastService : LifecycleService() {
         }
     }
 
+    private fun startSensor() {
+        if (sensorActive) return
+        val cb = measureCallback ?: return
+        measureClient.registerMeasureCallback(DataType.HEART_RATE_BPM, cb)
+        sensorActive = true
+    }
+
+    private fun stopSensor() {
+        if (!sensorActive) return
+        measureCallback?.let {
+            try { measureClient.unregisterMeasureCallbackAsync(DataType.HEART_RATE_BPM, it) }
+            catch (_: Exception) {}
+        }
+        sensorActive = false
+        BroadcastState.setAcquiring(false)
+    }
+
     override fun onDestroy() {
         if (started) {
-            measureCallback?.let {
-                try { measureClient.unregisterMeasureCallbackAsync(DataType.HEART_RATE_BPM, it) }
-                catch (_: Exception) {}
-            }
+            stopSensor()
             gattServer.stop()
             started = false
             BroadcastState.setRunning(value = false)
             BroadcastState.setClients(0)
-            BroadcastState.setAcquiring(false)
             BroadcastState.setError(null)
             lifecycleScope.launch {
                 phoneRelay.sendStatus(BroadcastStatus(broadcasting = false, subscribedClients = 0))
