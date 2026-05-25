@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HR Broadcast</string>
+    <string name="zone_channel_name">Zone Alerts</string>
+    <string name="zone_channel_desc">Notifies when HR leaves your target zone</string>
+</resources>
